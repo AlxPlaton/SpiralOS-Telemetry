@@ -21,6 +21,8 @@ public class SettingsService {
     private static final Logger log = LoggerFactory.getLogger(SettingsService.class);
 
     private final Path file;
+    // volatile so the alert thread and request threads always see the latest saved settings
+    // without taking a lock on every read.
     private volatile AppSettings current;
 
     public SettingsService(@Value("${spiralos.settings.path:./spiralos-settings.properties}") String path) {
@@ -32,6 +34,7 @@ public class SettingsService {
         return current;
     }
 
+    /** Validates, writes to disk, then swaps in the new settings, so a failed save never leaves memory and disk out of sync. */
     public synchronized AppSettings update(AppSettings next) throws IOException {
         next.validate();
         save(next);
@@ -44,6 +47,11 @@ public class SettingsService {
         return update(AppSettings.defaults());
     }
 
+    /**
+     * Reads the settings file. A missing key or bad number falls back to its default,
+     * and a file that is unreadable or invalid as a whole falls back to all defaults,
+     * so a hand-edited file can never stop the app from starting.
+     */
     private AppSettings load() {
         if (!Files.isRegularFile(file)) {
             return AppSettings.defaults();
@@ -89,6 +97,8 @@ public class SettingsService {
         if (file.getParent() != null) {
             Files.createDirectories(file.getParent());
         }
+        // Write to a temp file, then rename it over the real one. If the app crashes
+        // mid-write, the old settings file is still intact.
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         try (OutputStream out = Files.newOutputStream(tmp)) {
             p.store(out, "SpiralOS settings");
@@ -96,6 +106,7 @@ public class SettingsService {
         try {
             Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (AtomicMoveNotSupportedException e) {
+            // Some file systems can't rename atomically; a plain replace is the next best option.
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
         }
     }

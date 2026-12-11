@@ -13,6 +13,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * REST endpoints for the Settings page: read, save, and restore defaults.
+ *
+ * <p>Validation errors return 400 with the reason, so the page can show it.
+ * File write failures return 500 with a generic message; the details go only to the server log.
+ */
 @RestController
 @RequestMapping("/api/v1/settings")
 public class SettingsController {
