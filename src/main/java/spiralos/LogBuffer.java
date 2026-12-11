@@ -22,6 +22,7 @@ public class LogBuffer extends AppenderBase<ILoggingEvent> {
     private static final int CAPACITY = 2000;
     private final ArrayDeque<Entry> buffer = new ArrayDeque<>();
 
+    /** Registers this buffer as a Logback appender on the root logger, so it sees every log line. */
     @PostConstruct
     void attach() {
         if (LoggerFactory.getILoggerFactory() instanceof LoggerContext ctx) {
@@ -39,11 +40,13 @@ public class LogBuffer extends AppenderBase<ILoggingEvent> {
 
     @Override
     protected void append(ILoggingEvent event) {
+        // Keep only the short class name ("spiralos.AlertMonitor" -> "AlertMonitor") for the Logs table.
         String logger = event.getLoggerName();
         int dot = logger.lastIndexOf('.');
         Entry entry = new Entry(event.getTimeStamp(), event.getLevel().toString(),
                 dot >= 0 ? logger.substring(dot + 1) : logger, event.getFormattedMessage());
         synchronized (buffer) {
+            // Ring buffer: drop the oldest entry once full, so memory use stays bounded.
             if (buffer.size() >= CAPACITY) {
                 buffer.removeFirst();
             }
@@ -51,6 +54,7 @@ public class LogBuffer extends AppenderBase<ILoggingEvent> {
         }
     }
 
+    /** Returns a copy, so callers can filter and sort it without holding the lock. */
     public List<Entry> snapshot() {
         synchronized (buffer) {
             return new ArrayList<>(buffer);
