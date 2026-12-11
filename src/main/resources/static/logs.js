@@ -1,3 +1,4 @@
+// Logs page: shows the app's own log buffer or an OS log, with filters and live follow.
 (function () {
   'use strict';
   const S = window.SpiralOS;
@@ -12,16 +13,19 @@
   const pauseBtn = $('log-pause');
   let paused = false;
   let settings = S.DEFAULT_SETTINGS;
+  // Request counter: a slow, older response is ignored if a newer one was already sent.
   let seq = 0;
 
   const fmtTime = (ms) => (ms ? new Date(ms).toLocaleTimeString('en-US', { hour12: false }) : '');
 
+  // Builds all rows in a fragment and swaps them in at once, so the view doesn't flicker.
   function render(data) {
     const frag = document.createDocumentFragment();
     if (!data.lines.length) frag.append(el('div', 'log-empty', 'No log lines match.'));
     data.lines.forEach((l) => {
       const row = el('div', 'log-line');
       if (l.time) row.append(el('span', 'log-time', fmtTime(l.time)));
+      // Only plain uppercase levels become a CSS class name, so log text can't inject a class.
       if (l.level && /^[A-Z]+$/.test(l.level)) row.append(el('span', 'log-level lvl-' + l.level, l.level));
       row.append(el('span', 'log-msg', (l.logger ? l.logger + ': ' : '') + l.message));
       frag.append(row);
@@ -41,6 +45,7 @@
       const data = await api('/api/v1/logs?' + qs);
       if (mine === seq) render(data);
     } catch (e) {
+      // 503 = the log file isn't readable by SpiralOS, 400 = bad filter; show the reason inline.
       if (e.status === 503 || e.status === 400) {
         view.replaceChildren(el('div', 'log-empty', e.message));
       } else throw e;
@@ -51,6 +56,7 @@
 
   async function init() {
     settings = await S.loadSettings();
+    // Offer the standard sizes plus the user's saved default, without duplicates.
     const sizes = Array.from(new Set([50, 100, 200, 500, 1000, settings.logLines])).sort((a, b) => a - b);
     sizes.forEach((n) => linesSel.append(new Option(n + ' lines', n)));
     linesSel.value = String(settings.logLines);
@@ -60,8 +66,10 @@
       sources.forEach((s) => sourceSel.append(new Option(s.label, s.id)));
     } catch (e) { sourceSel.append(new Option('SpiralOS application', 'app')); }
 
+    // Level filtering only applies to the app log; OS logs have their own formats.
     sourceSel.addEventListener('change', () => { levelSel.disabled = sourceSel.value !== 'app'; refresh().catch(fail); });
     [levelSel, linesSel].forEach((n) => n.addEventListener('change', () => refresh().catch(fail)));
+    // Wait 250 ms after the last keystroke before searching, instead of one request per key.
     let debounce = null;
     search.addEventListener('input', () => { clearTimeout(debounce); debounce = setTimeout(() => refresh().catch(fail), 250); });
     pauseBtn.addEventListener('click', () => {
@@ -69,6 +77,7 @@
       pauseBtn.textContent = paused ? 'Resume' : 'Pause';
       if (!paused) refresh().catch(fail);
     });
+    // Logs refresh no faster than every 2 seconds, even if the dashboard refresh is set lower.
     S.poll(refresh, () => Math.max(2000, settings.refreshIntervalMs));
   }
 

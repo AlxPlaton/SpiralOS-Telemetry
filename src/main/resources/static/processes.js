@@ -1,9 +1,11 @@
+// Processes page: sortable, searchable process table backed by /api/v1/processes.
 (function () {
   'use strict';
   const S = window.SpiralOS;
   const { api, el } = S;
   const $ = (id) => document.getElementById(id);
 
+  // Column definitions drive the table header. 'sort: false' columns aren't sortable on the server.
   const COLUMNS = [
     { key: 'pid', label: 'Pid', cls: 'col-pid', sort: true },
     { key: 'name', label: 'Name', cls: '', sort: true },
@@ -15,6 +17,7 @@
   ];
   const state = { sort: 'cpu', order: 'desc', q: '' };
   let settings = S.DEFAULT_SETTINGS;
+  // Request counter: drops responses that arrive after a newer request (e.g. fast sort clicks).
   let seq = 0;
 
   function buildHeader() {
@@ -26,6 +29,8 @@
         const b = el('button', 'th-btn', c.label);
         b.type = 'button';
         b.addEventListener('click', () => {
+          // Clicking the active column flips the order; a new column starts descending
+          // (biggest first), except Name, which starts A to Z.
           if (state.sort === c.key) state.order = state.order === 'desc' ? 'asc' : 'desc';
           else { state.sort = c.key; state.order = c.key === 'name' ? 'asc' : 'desc'; }
           markSort();
@@ -40,6 +45,7 @@
     markSort();
   }
 
+  // aria-sort lets screen readers announce which column is sorted and in which direction.
   function markSort() {
     document.querySelectorAll('#proc-head th').forEach((th) => {
       if (th.dataset.key === state.sort) th.setAttribute('aria-sort', state.order === 'asc' ? 'ascending' : 'descending');
@@ -73,6 +79,7 @@
       body.replaceChildren(tr);
       return;
     }
+    // el() sets textContent, so process names from the OS are never parsed as HTML.
     body.replaceChildren(...d.processes.map((p) => {
       const tr = el('tr');
       tr.append(
@@ -94,6 +101,7 @@
 
   function fail(e) { S.setConnection(false); console.error(e); }
 
+  // Start-up: build the header, wire the debounced search box, then poll at the user's refresh rate.
   buildHeader();
   let debounce = null;
   $('proc-search').addEventListener('input', (e) => {
