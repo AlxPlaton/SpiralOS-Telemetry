@@ -14,6 +14,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 import spiralos.TelemetrySampler.ProcRow;
 
+/**
+ * Serves the process table for the Processes page and the dashboard's top-N list.
+ *
+ * <p>The data comes from the sampler's cached snapshot, so this endpoint never
+ * queries the OS itself. Many browsers polling at once cost almost nothing.
+ */
 @RestController
 @RequestMapping("/api/v1/processes")
 public class ProcessController {
@@ -31,6 +37,8 @@ public class ProcessController {
             @RequestParam(defaultValue = "100") int limit,
             @RequestParam(defaultValue = "") String q) {
 
+        // Validate every parameter up front so bad input gets a clear 400
+        // instead of an exception or an oversized response.
         if (limit < 1 || limit > 500) {
             return bad("limit must be between 1 and 500");
         }
@@ -41,6 +49,7 @@ public class ProcessController {
             return bad("order must be asc or desc");
         }
 
+        // Whitelist the sortable columns; an unknown name maps to null and is rejected.
         Comparator<ProcRow> cmp = switch (sort) {
             case "cpu" -> Comparator.comparingDouble(ProcRow::cpuPercent);
             case "memory" -> Comparator.comparingLong(ProcRow::memoryMB);
@@ -56,7 +65,9 @@ public class ProcessController {
             cmp = cmp.reversed();
         }
 
+        // Read one snapshot so the totals and the rows describe the same moment.
         TelemetrySampler.Snapshot s = sampler.latest();
+        // The search box matches process name, user, or PID, ignoring case.
         String needle = q.toLowerCase(Locale.ROOT).trim();
 
         List<ProcRow> matched = s.processes().stream()
@@ -67,6 +78,8 @@ public class ProcessController {
                 .sorted(cmp)
                 .toList();
 
+        // LinkedHashMap keeps the JSON keys in this order, which makes responses easier to read.
+        // "matched" is the full match count, even when "processes" is cut off at the limit.
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("timestamp", s.timestamp());
         body.put("systemCpuPercent", s.cpuPercent());
